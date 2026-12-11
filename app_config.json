@@ -1,0 +1,7 @@
+{
+  "data_mode": "SIMULATED",
+  "broker_api_url": "https://api-t1.fyers.in/data/quotes",
+  "broker_symbol": "NSE:NIFTYBANK-INDEX",
+  "broker_token": "YOUR_APP_ID:YOUR_ACCESS_TOKEN",
+  "initial_capital": 500000.0
+}

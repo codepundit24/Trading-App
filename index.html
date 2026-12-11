@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>BANKNIFTY Pro Terminal</title>
+  <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background-color: #131722; color: #D9D9D9; display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+
+    /* Top Bar */
+    .header { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; background: #1E222D; border-bottom: 1px solid #2B2B43; }
+    .symbol { font-weight: bold; font-size: 16px; color: #FFF; }
+    .margin-tag { font-size: 11px; color: #848E9C; margin-top: 2px; }
+    .price-box { text-align: right; }
+    .price { font-weight: bold; font-size: 17px; color: #26A69A; }
+    .total-pnl { font-size: 12px; font-weight: bold; }
+
+    /* Timeframe & Trend Strip */
+    .sub-bar { display: flex; justify-content: space-between; align-items: center; padding: 5px 12px; background: #171B26; border-bottom: 1px solid #2B2B43; font-size: 11px; }
+    .tf-group button { background: transparent; border: none; color: #848E9C; font-weight: bold; padding: 4px 7px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+    .tf-group button.active { background: #2962FF; color: #FFF; }
+    .trend-badge { font-weight: 800; font-size: 11px; padding: 4px 10px; border-radius: 5px; letter-spacing: 0.5px; text-transform: uppercase; transition: all 0.2s ease; display: inline-block; }
+    .trend-up { background-color: #089981; color: #FFFFFF; box-shadow: 0 0 10px rgba(8, 153, 129, 0.55); }
+    .trend-down { background-color: #F23645; color: #FFFFFF; box-shadow: 0 0 10px rgba(242, 54, 69, 0.55); }
+    .trend-warn { background-color: #FFB74D; color: #131722; box-shadow: 0 0 8px rgba(255, 183, 77, 0.45); }
+    .trend-neutral { background-color: #2A2E39; color: #B2B5BE; border: 1px solid #363A45; }
+
+    /* Main Content Area (Scrollable above bottom nav) */
+    .tab-content { flex: 1; overflow-y: auto; display: none; flex-direction: column; }
+    .tab-content.active { display: flex; }
+
+    #chart-container { width: 100%; height: 34vh; min-height: 210px; }
+
+    /* Controls & Guardrails */
+    .panel { padding: 10px 14px; background: #1E222D; border-top: 1px solid #2B2B43; flex: 1; }
+    .pill-row { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+    .toggle-pill { background: #131722; color: #848E9C; border: 1px solid #363A45; padding: 4px 9px; border-radius: 12px; font-size: 11px; font-weight: bold; cursor: pointer; }
+    .toggle-pill.on { background: #1B3B2B; color: #089981; border-color: #089981; }
+    .toggle-pill.bot-on { background: #1A2E5A; color: #5B9CF6; border-color: #2962FF; }
+
+    /* Order Type Tabs */
+    .otype-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+    .otype-btn { padding: 5px 12px; border-radius: 6px; border: 1px solid #363A45; background: #131722; color: #848E9C; font-size: 11px; font-weight: bold; cursor: pointer; }
+    .otype-btn.active { background: #2A2E39; color: #FFF; border-color: #2962FF; }
+    .req-margin { margin-left: auto; font-size: 11px; color: #FFB74D; font-weight: bold; }
+
+    .input-row { display: flex; gap: 6px; margin-bottom: 10px; }
+    .input-group { flex: 1; }
+    .input-group label { display: block; font-size: 10px; color: #848E9C; margin-bottom: 2px; }
+    .input-group input { width: 100%; padding: 7px 8px; background: #131722; border: 1px solid #363A45; color: #FFF; border-radius: 6px; font-size: 13px; font-weight: bold; }
+
+    .btn-row { display: flex; gap: 10px; margin-bottom: 10px; }
+    .trade-btn { flex: 1; padding: 11px; border: none; border-radius: 8px; font-size: 13px; font-weight: bold; color: #FFF; cursor: pointer; }
+    .trade-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-buy { background-color: #089981; }
+    .btn-sell { background-color: #F23645; }
+
+    .lock-banner { background: #4A181D; border: 1px solid #F23645; color: #FF8A93; padding: 8px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 10px; display: none; justify-content: space-between; align-items: center; }
+
+    /* Cards */
+    .section-title { font-size: 11px; color: #848E9C; margin: 8px 0 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .order-card { background: #131722; padding: 9px 11px; border-radius: 6px; margin-bottom: 7px; border-left: 4px solid #2962FF; font-size: 12px; }
+    .order-card.BUY { border-left-color: #089981; }
+    .order-card.SELL { border-left-color: #F23645; }
+    .order-card.CLOSED { opacity: 0.7; border-left-color: #787B86; }
+    .card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+    .pnl-pos { color: #089981; font-weight: bold; }
+    .pnl-neg { color: #F23645; font-weight: bold; }
+    .exit-btn { background: #363A45; color: #FFF; border: none; padding: 3px 9px; border-radius: 4px; font-size: 11px; font-weight: bold; cursor: pointer; }
+
+    /* Journal Stats Grid */
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; }
+    .stat-box { background: #1E222D; padding: 12px; border-radius: 8px; border: 1px solid #2B2B43; }
+    .stat-label { font-size: 11px; color: #848E9C; }
+    .stat-val { font-size: 18px; font-weight: bold; color: #FFF; margin-top: 4px; }
+
+    /* News Cards */
+    .news-card { background: #1E222D; padding: 12px; margin: 8px 12px; border-radius: 8px; border-left: 4px solid #2962FF; }
+    .news-card.BULLISH { border-left-color: #089981; }
+    .news-card.BEARISH { border-left-color: #F23645; }
+    .news-card.VOLATILE { border-left-color: #FFB74D; }
+    .news-meta { font-size: 10px; color: #848E9C; margin-bottom: 4px; display: flex; justify-content: space-between; }
+    .news-title { font-size: 13px; color: #EAECEF; line-height: 1.4; }
+
+    /* Bottom Navigation Bar */
+    .bottom-nav { display: flex; background: #1E222D; border-top: 1px solid #2B2B43; height: 52px; flex-shrink: 0; z-index: 10; }
+    .nav-item { flex: 1; background: transparent; border: none; color: #848E9C; font-size: 12px; font-weight: bold; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+    .nav-item.active { color: #2962FF; border-top: 2px solid #2962FF; }
+  </style>
+</head>
+<body>
+
+  <!-- Top Header -->
+  <div class="header">
+    <div>
+      <div class="symbol">BANKNIFTY <span style="font-size:10px; background:#2962FF; padding:2px 5px; border-radius:3px;">INDEX</span></div>
+      <div class="margin-tag">Avail Margin: <b id="avail-margin" style="color:#FFF;">₹1,00,000</b></div>
+    </div>
+    <div class="price-box">
+      <div class="price" id="live-price">₹ 52450.00</div>
+      <div class="total-pnl" id="total-pnl">Day P&L: ₹ 0.00</div>
+    </div>
+  </div>
+
+  <!-- Sub-Bar: Timeframes & Trend -->
+  <div class="sub-bar">
+    <div class="tf-group" id="tf-buttons">
+      <button class="active" onclick="changeTimeframe('10s', this)">10s</button>
+      <button onclick="changeTimeframe('1m', this)">1m</button>
+      <button onclick="changeTimeframe('5m', this)">5m</button>
+      <button onclick="changeTimeframe('15m', this)">15m</button>
+    </div>
+    <div>
+      <span class="trend-badge" id="trend-badge">SIDEWAYS</span>
+      <span style="margin-left:5px;">RSI: <b id="rsi-val" style="color:#FFF;">50</b></span>
+    </div>
+  </div>
+
+  <!-- TAB 1: TERMINAL -->
+  <div id="tab-terminal" class="tab-content active">
+    <div id="chart-container"></div>
+
+    <div class="panel">
+      <!-- Lock Warning Banner -->
+      <div class="lock-banner" id="lock-banner">
+        <span>Max Daily Loss Hit! Trading Locked.</span>
+        <button class="exit-btn" onclick="toggleFeature('unlock')">Unlock</button>
+      </div>
+
+      <!-- Risk Guardrails & Bot Toggles -->
+      <div class="pill-row">
+        <button class="toggle-pill on" id="btn-tsl" onclick="toggleFeature('tsl')">Trailing SL: ON</button>
+        <button class="toggle-pill" id="btn-bot" onclick="toggleFeature('autotrend')">Auto-Trend: OFF</button>
+        <button class="toggle-pill" onclick="setMaxLossPrompt()">Max Loss: ₹<span id="max-loss-disp">2000</span></button>
+      </div>
+
+      <!-- Order Type & Margin Info -->
+      <div class="otype-row">
+        <button class="otype-btn active" id="otype-market" onclick="setOrderType('MARKET')">MARKET</button>
+        <button class="otype-btn" id="otype-limit" onclick="setOrderType('LIMIT')">LIMIT</button>
+        <span class="req-margin" id="req-margin-disp">Req Margin: ₹1,57,350</span>
+      </div>
+
+      <div class="input-row">
+        <div class="input-group">
+          <label>Qty (Lot: 15)</label>
+          <input type="number" id="qty" value="15" step="15" oninput="updateReqMargin()">
+        </div>
+        <div class="input-group" id="limit-price-box" style="display:none;">
+          <label>Limit Price</label>
+          <input type="number" id="limit-price" step="1">
+        </div>
+        <div class="input-group">
+          <label>SL (%)</label>
+          <input type="number" id="sl" value="0.15" step="0.05">
+        </div>
+        <div class="input-group">
+          <label>Target (%)</label>
+          <input type="number" id="target" value="0.30" step="0.05">
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button class="trade-btn btn-buy" id="buy-btn" onclick="placeOrder('BUY')">BUY BANKNIFTY</button>
+        <button class="trade-btn btn-sell" id="sell-btn" onclick="placeOrder('SELL')">SELL BANKNIFTY</button>
+      </div>
+
+      <div id="pending-section" style="display:none;">
+        <div class="section-title">Pending Limit Orders</div>
+        <div id="pending-list"></div>
+      </div>
+
+      <div class="section-title">Active Positions</div>
+      <div id="open-orders-list">No open positions.</div>
+    </div>
+  </div>
+
+  <!-- TAB 2: TRADE JOURNAL -->
+  <div id="tab-journal" class="tab-content">
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Realized P&L</div>
+        <div class="stat-val" id="j-realized">₹ 0.00</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Win Rate</div>
+        <div class="stat-val" id="j-winrate">0%</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Total Closed Trades</div>
+        <div class="stat-val" id="j-total">0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Avg Win / Loss</div>
+        <div class="stat-val" style="font-size:14px;" id="j-avg">₹0 / ₹0</div>
+      </div>
+    </div>
+    <div style="padding: 0 12px;">
+      <div class="section-title">Closed Trade History</div>
+      <div id="journal-list">No closed trades yet.</div>
+    </div>
+  </div>
+
+  <!-- TAB 3: TRADING NEWS ONLY -->
+  <div id="tab-news" class="tab-content">
+    <div style="padding: 12px 12px 4px;">
+      <div class="section-title">Live Market & Banking News</div>
+    </div>
+    <div id="news-list"></div>
+  </div>
+
+  <!-- Bottom Navigation Bar -->
+  <div class="bottom-nav">
+    <button class="nav-item active" onclick="switchTab('terminal', this)">📊 Terminal</button>
+    <button class="nav-item" onclick="switchTab('journal', this)">📒 Trade Journal</button>
+    <button class="nav-item" onclick="switchTab('news', this)">📰 Trading News</button>
+  </div>
+
+  <script>
+    let latestPrice = 52450.0;
+    let currentOrderType = 'MARKET';
+    let activePriceLines = [];
+
+    // Chart Setup
+    const chartContainer = document.getElementById('chart-container');
+    const chart = LightweightCharts.createChart(chartContainer, {
+      layout: { background: { color: '#131722' }, textColor: '#D9D9D9' },
+      grid: { vertLines: { color: '#2B2B43' }, horzLines: { color: '#2B2B43' } },
+      timeScale: { timeVisible: true, secondsVisible: true },
+      width: chartContainer.clientWidth,
+      height: chartContainer.clientHeight
+    });
+
+    const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
+      upColor: '#089981', downColor: '#F23645', borderVisible: false,
+      wickUpColor: '#089981', wickDownColor: '#F23645'
+    });
+    const ema9Series = chart.addSeries(LightweightCharts.LineSeries, { color: '#F5B041', lineWidth: 2 });
+    const ema20Series = chart.addSeries(LightweightCharts.LineSeries, { color: '#2962FF', lineWidth: 2 });
+
+    window.addEventListener('resize', () => {
+      chart.resize(chartContainer.clientWidth, chartContainer.clientHeight);
+    });
+
+    function switchTab(tabName, btn) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+      document.getElementById(`tab-${tabName}`).classList.add('active');
+      btn.classList.add('active');
+      if (tabName === 'terminal') {
+        chart.resize(chartContainer.clientWidth, chartContainer.clientHeight);
+      }
+    }
+
+    function setOrderType(type) {
+      currentOrderType = type;
+      document.getElementById('otype-market').classList.toggle('active', type === 'MARKET');
+      document.getElementById('otype-limit').classList.toggle('active', type === 'LIMIT');
+      const limitBox = document.getElementById('limit-price-box');
+      if (type === 'LIMIT') {
+        limitBox.style.display = 'block';
+        document.getElementById('limit-price').value = Math.round(latestPrice);
+      } else {
+        limitBox.style.display = 'none';
+      }
+    }
+
+    function updateReqMargin() {
+      const qty = parseInt(document.getElementById('qty').value) || 15;
+      const req = Math.round((latestPrice * qty) * 0.20);
+      document.getElementById('req-margin-disp').innerText = `Req Margin: ₹${req.toLocaleString('en-IN')}`;
+    }
+
+    async function loadState(tf = '10s') {
+      const res = await fetch(`/api/state?tf=${tf}`);
+      const data = await res.json();
+      latestPrice = data.price;
+      updateReqMargin();
+
+      candleSeries.setData(data.snapshot.candles);
+      ema9Series.setData(data.snapshot.ema9_series);
+      ema20Series.setData(data.snapshot.ema20_series);
+
+      updateTopAndGuardrails(data);
+      renderPositions(data.positions, data.pending_orders);
+      renderJournal(data.journal);
+      renderNews(data.news);
+    }
+
+    async function changeTimeframe(tf, btn) {
+      document.querySelectorAll('#tf-buttons button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      await loadState(tf);
+    }
+
+    async function toggleFeature(feat) {
+      await fetch(`/api/toggle/${feat}`, { method: 'POST' });
+      await loadState();
+    }
+
+    async function setMaxLossPrompt() {
+      const val = prompt("Enter Max Daily Loss limit (₹):", document.getElementById('max-loss-disp').innerText);
+      if (val && !isNaN(val)) {
+        await fetch('/api/guardrails', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ max_daily_loss: parseFloat(val) })
+        });
+        document.getElementById('max-loss-disp').innerText = val;
+      }
+    }
+
+    async function placeOrder(side) {
+      const payload = {
+        side: side,
+        order_type: currentOrderType,
+        limit_price: currentOrderType === 'LIMIT' ? parseFloat(document.getElementById('limit-price').value) : null,
+        qty: parseInt(document.getElementById('qty').value) || 15,
+        sl_percent: parseFloat(document.getElementById('sl').value) || 0.15,
+        target_percent: parseFloat(document.getElementById('target').value) || 0.30
+      };
+
+      const res = await fetch('/api/place-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const result = await res.json();
+      if (result.status === 'ERROR') {
+        alert(result.message);
+      }
+    }
+
+    async function closeOrder(id) {
+      await fetch(`/api/close-order/${id}`, { method: 'POST' });
+    }
+
+    async function cancelPending(id) {
+      await fetch(`/api/cancel-pending/${id}`, { method: 'POST' });
+    }
+
+    function updateTopAndGuardrails(data) {
+      document.getElementById('live-price').innerText = `₹ ${data.price.toFixed(2)}`;
+      document.getElementById('avail-margin').innerText = `₹${Math.round(data.available_margin).toLocaleString('en-IN')}`;
+      document.getElementById('max-loss-disp').innerText = data.max_daily_loss;
+
+      const trend = data.snapshot ? data.snapshot.trend : data.trend;
+      const color = data.snapshot ? data.snapshot.trend_color : data.trend_color;
+      const rsi = data.snapshot ? data.snapshot.rsi : data.rsi;
+
+      const badge = document.getElementById('trend-badge');
+      badge.innerText = trend;
+      badge.className = 'trend-badge';
+
+      if (trend.includes('UPTREND')) {
+        badge.classList.add('trend-up');
+      } else if (trend.includes('DOWNTREND')) {
+        badge.classList.add('trend-down');
+      } else if (trend.includes('OVERBOUGHT') || trend.includes('OVERSOLD')) {
+        badge.classList.add('trend-warn');
+      } else {
+        badge.classList.add('trend-neutral');
+      }
+      document.getElementById('rsi-val').innerText = rsi.toFixed(1);
+
+      if (data.trailing_sl !== undefined) {
+        const tslBtn = document.getElementById('btn-tsl');
+        tslBtn.innerText = data.trailing_sl ? "Trailing SL: ON" : "Trailing SL: OFF";
+        tslBtn.classList.toggle('on', data.trailing_sl);
+      }
+      if (data.auto_trend !== undefined) {
+        const botBtn = document.getElementById('btn-bot');
+        botBtn.innerText = data.auto_trend ? "Auto-Trend: ON" : "Auto-Trend: OFF";
+        botBtn.classList.toggle('bot-on', data.auto_trend);
+      }
+
+      const locked = data.trading_locked;
+      document.getElementById('lock-banner').style.display = locked ? 'flex' : 'none';
+      document.getElementById('buy-btn').disabled = locked;
+      document.getElementById('sell-btn').disabled = locked;
+    }
+
+    function renderPositions(positions, pending) {
+      // Pending Limits
+      const pSec = document.getElementById('pending-section');
+      const pList = document.getElementById('pending-list');
+      if (pending && pending.length > 0) {
+        pSec.style.display = 'block';
+        pList.innerHTML = pending.map(o => `
+          <div class="order-card ${o.side}">
+            <div class="card-top">
+              <div><b>LIMIT ${o.side} ${o.qty} Qty</b> @ ₹${o.limit_price}</div>
+              <button class="exit-btn" onclick="cancelPending(${o.id})">CANCEL</button>
+            </div>
+          </div>
+        `).join('');
+      } else {
+        pSec.style.display = 'none';
+      }
+
+      // Open Positions & Total Day P&L
+      const totalPnl = (positions || []).reduce((s, o) => s + o.pnl, 0);
+      const pnlEl = document.getElementById('total-pnl');
+      pnlEl.innerText = `Day P&L: ${totalPnl >= 0 ? '+' : ''}₹ ${totalPnl.toFixed(2)}`;
+      pnlEl.style.color = totalPnl >= 0 ? '#089981' : '#F23645';
+
+      const openTrades = (positions || []).filter(p => p.status === 'OPEN');
+      const openContainer = document.getElementById('open-orders-list');
+
+      // Update Chart Lines
+      activePriceLines.forEach(l => candleSeries.removePriceLine(l));
+      activePriceLines = [];
+
+      if (openTrades.length === 0) {
+        openContainer.innerHTML = 'No open positions.';
+        return;
+      }
+
+      openTrades.forEach(p => {
+        activePriceLines.push(candleSeries.createPriceLine({ price: p.entry, color: '#2962FF', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `${p.side}` }));
+        activePriceLines.push(candleSeries.createPriceLine({ price: p.sl, color: '#F23645', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `SL` }));
+        activePriceLines.push(candleSeries.createPriceLine({ price: p.target, color: '#089981', lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: `TGT` }));
+      });
+
+      openContainer.innerHTML = openTrades.map(o => `
+        <div class="order-card ${o.side}">
+          <div class="card-top">
+            <div><b>${o.side} ${o.qty} Qty</b> @ ₹${o.entry} <span style="font-size:10px; color:#848E9C;">(${o.tag})</span></div>
+            <div class="${o.pnl >= 0 ? 'pnl-pos' : 'pnl-neg'}">${o.pnl >= 0 ? '+' : ''}₹${o.pnl.toFixed(2)}</div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div><span style="color:#F23645">SL: ₹${o.sl}</span> | <span style="color:#089981">TGT: ₹${o.target}</span></div>
+            <button class="exit-btn" onclick="closeOrder(${o.id})">EXIT</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderJournal(j) {
+      if (!j) return;
+      const rEl = document.getElementById('j-realized');
+      rEl.innerText = `${j.total_realized >= 0 ? '+' : ''}₹ ${j.total_realized.toFixed(2)}`;
+      rEl.style.color = j.total_realized >= 0 ? '#089981' : '#F23645';
+
+      document.getElementById('j-winrate').innerText = `${j.win_rate}%`;
+      document.getElementById('j-total').innerText = j.total_trades;
+      document.getElementById('j-avg').innerHTML = `<span style="color:#089981">+₹${j.avg_win}</span> / <span style="color:#F23645">₹${j.avg_loss}</span>`;
+
+      const list = document.getElementById('journal-list');
+      if (!j.closed_trades || j.closed_trades.length === 0) {
+        list.innerHTML = 'No closed trades yet.';
+        return;
+      }
+      list.innerHTML = j.closed_trades.map(o => `
+        <div class="order-card CLOSED">
+          <div class="card-top">
+            <div><b>#${o.id} ${o.side} ${o.qty} Qty</b> (${o.exit_reason})</div>
+            <div class="${o.pnl >= 0 ? 'pnl-pos' : 'pnl-neg'}">${o.pnl >= 0 ? '+' : ''}₹${o.pnl.toFixed(2)}</div>
+          </div>
+          <div style="color:#848E9C;">Entry: ₹${o.entry} → Exit: ₹${o.exit_price} (${o.time})</div>
+        </div>
+      `).join('');
+    }
+
+    function renderNews(news) {
+      document.getElementById('news-list').innerHTML = news.map(n => `
+        <div class="news-card ${n.sentiment}">
+          <div class="news-meta">
+            <span><b>${n.tag}</b> • ${n.sentiment}</span>
+            <span>${n.time} IST</span>
+          </div>
+          <div class="news-title">${n.title}</div>
+        </div>
+      `).join('');
+    }
+
+    // WebSocket Live Stream
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${wsProtocol}//${window.location.host}/ws/ticks`);
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      latestPrice = data.price;
+      updateReqMargin();
+      candleSeries.update(data.candle);
+      ema9Series.update(data.ema9);
+      ema20Series.update(data.ema20);
+      updateTopAndGuardrails(data);
+      renderPositions(data.positions, data.pending_orders);
+      renderJournal(data.journal);
+    };
+
+    loadState('10s');
+  </script>
+</body>
+</html>
