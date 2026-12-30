@@ -327,19 +327,23 @@ def cancel_pending(order_id: int):
     pending_orders = [o for o in pending_orders if o["id"] != order_id]
     return {"status": "CANCELLED"}
 
-@app.post("/api/close-order/{order_id}")
-def manual_close(order_id: int):
+def close_position_by_id(order_id: int, exit_price: float, reason: str) -> bool:
     global available_margin
     for p in positions:
         if p["id"] == order_id and p["status"] == "OPEN":
             p["status"] = "CLOSED"
-            p["exit_price"] = current_price
-            p["exit_reason"] = "MANUAL EXIT"
-            diff = (current_price - p["entry"]) if p["side"] == "BUY" else (p["entry"] - current_price)
+            p["exit_price"] = round(exit_price, 2)
+            p["exit_reason"] = reason
+            diff = (exit_price - p["entry"]) if p["side"] == "BUY" else (p["entry"] - exit_price)
             p["pnl"] = round(diff * p["qty"], 2)
             available_margin = round(available_margin + p["margin_used"] + p["pnl"], 2)
-            break
-    return {"status": "CLOSED"}
+            return True
+    return False
+
+@app.post("/api/close-order/{order_id}")
+def manual_close(order_id: int):
+    closed = close_position_by_id(order_id, current_price, "MANUAL EXIT")
+    return {"status": "CLOSED" if closed else "NOT FOUND"}
 
 @app.post("/api/guardrails")
 def update_guardrails(data: GuardrailUpdate):
@@ -424,6 +428,45 @@ def process_market_tick(price: float):
                 p["pnl"] = round(diff * p["qty"], 2)
                 available_margin = round(available_margin + p["margin_used"] + p["pnl"], 2)
 
+CANDLE_EXIT_MODE = "STRICT_EMA_BARS"  # Options: "OFF" | "EMA9_ONLY" | "STRICT_EMA_BARS"
+CANDLE_EXIT_MAX_BARS = 8
+
+def evaluate_candle_exit(
+    pos: dict,
+    candles: list[dict],
+    ema9: float,
+    mode: str = CANDLE_EXIT_MODE,
+    max_bars: int = CANDLE_EXIT_MAX_BARS,
+) -> str | None:
+    if mode == "OFF" or len(candles) < 2:
+        return None
+
+    prev_c = candles[-2]
+    curr_c = candles[-1]
+    side = pos.get("side", "BUY")
+
+    if side == "BUY":
+        if curr_c["close"] < ema9:
+            return "EXIT_EMA9_BREAK"
+        if mode == "STRICT_EMA_BARS":
+            bear_engulf = curr_c["close"] < curr_c["open"] and curr_c["close"] < prev_c["low"]
+            if bear_engulf:
+                return "EXIT_BEAR_CANDLE"
+    else:
+        if curr_c["close"] > ema9:
+            return "EXIT_EMA9_BREAK"
+        if mode == "STRICT_EMA_BARS":
+            bull_engulf = curr_c["close"] > curr_c["open"] and curr_c["close"] > prev_c["high"]
+            if bull_engulf:
+                return "EXIT_BULL_CANDLE"
+
+    if mode == "STRICT_EMA_BARS":
+        bars_held = int(pos.get("bars_held", 0))
+        if bars_held >= max_bars and float(pos.get("pnl", 0.0)) <= 0.0:
+            return "EXIT_MAX_BARS"
+
+    return None
+
 @app.websocket("/ws/ticks")
 async def websocket_ticks(websocket: WebSocket):
     await websocket.accept()
@@ -445,6 +488,24 @@ async def websocket_ticks(websocket: WebSocket):
                     current_candle_by_tf[tf] = {
                         "time": bucket, "open": current_price, "high": current_price, "low": current_price, "close": current_price
                     }
+                    if tf == active_timeframe:
+                        snap_tf = get_tf_snapshot(active_timeframe)
+                        latest_ema9 = snap_tf["latest_ema9"]
+                        mode = globals().get("candle_exit_mode", CANDLE_EXIT_MODE)
+                        max_bars = int(globals().get("candle_exit_max_bars", CANDLE_EXIT_MAX_BARS))
+                        for pos in list(positions):
+                            if pos.get("status") != "OPEN":
+                                continue
+                            pos["bars_held"] = int(pos.get("bars_held", 0)) + 1
+                            reason = evaluate_candle_exit(
+                                pos=pos,
+                                candles=candles_by_tf[active_timeframe],
+                                ema9=latest_ema9,
+                                mode=mode,
+                                max_bars=max_bars,
+                            )
+                            if reason:
+                                close_position_by_id(pos["id"], current_price, reason)
                 else:
                     cur_c["high"] = round(max(cur_c["high"], current_price), 2)
                     cur_c["low"] = round(min(cur_c["low"], current_price), 2)
