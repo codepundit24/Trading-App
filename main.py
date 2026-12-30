@@ -11,6 +11,11 @@ from pydantic import BaseModel
 app = FastAPI(title="BANKNIFTY Custom Trading Terminal")
 CONFIG_PATH = os.path.join(os.path.dirname(__file__),"app_config.json")
 
+
+VALID_CANDLE_EXIT_MODES = {"OFF", "EMA9_ONLY", "STRICT_EMA_BARS"}
+candle_exit_mode = "STRICT_EMA_BARS"
+candle_exit_max_bars = 8
+
 def load_app_config()->dict:
     default_cfg = {
         "data_mode": "SIMULATED",
@@ -346,10 +351,27 @@ def manual_close(order_id: int):
     return {"status": "CLOSED" if closed else "NOT FOUND"}
 
 @app.post("/api/guardrails")
-def update_guardrails(data: GuardrailUpdate):
-    global max_daily_loss
-    max_daily_loss = abs(data.max_daily_loss)
-    return {"max_daily_loss": max_daily_loss}
+def update_guardrails(payload: dict):
+    global max_daily_loss, candle_exit_mode, candle_exit_max_bars
+
+    if payload.get("max_daily_loss") is not None:
+        max_daily_loss = abs(float(payload["max_daily_loss"]))
+
+    if payload.get("candle_exit_mode") is not None:
+        mode = str(payload["candle_exit_mode"]).upper()
+        if mode in VALID_CANDLE_EXIT_MODES:
+            candle_exit_mode = mode
+
+    if payload.get("candle_exit_max_bars") is not None:
+        bars = int(payload["candle_exit_max_bars"])
+        candle_exit_max_bars = max(1, min(50, bars))
+
+    return {
+        "status": "OK",
+        "max_daily_loss": max_daily_loss,
+        "candle_exit_mode": candle_exit_mode,
+        "candle_exit_max_bars": candle_exit_max_bars,
+    }
 
 @app.post("/api/toggle/{feature}")
 def toggle_feature(feature: str):
@@ -537,6 +559,8 @@ async def websocket_ticks(websocket: WebSocket):
                 "available_margin": available_margin,
                 "trading_locked": trading_locked,
                 "max_daily_loss": max_daily_loss,
+                "candle_exit_mode": candle_exit_mode,
+                "candle_exit_max_bars": candle_exit_max_bars,
                 "positions": positions,
                 "pending_orders": pending_orders,
                 "journal": compute_journal_stats()
